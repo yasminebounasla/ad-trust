@@ -1,16 +1,6 @@
 """
 Pipeline complet : détection d'images réelles vs générées par IA
-==================================================================
-Structure de données attendue (d'après ton dossier) :
-    data/
-        train.csv          -> colonnes: file_name, label (0=réel, 1=IA)  [adapte si différent]
-        test.csv            -> colonnes: file_name
-        train_data/         -> images d'entraînement
-        test_data_v2/       -> images de test
 
-Avant de lancer : vérifie les vrais noms de colonnes avec
-    pd.read_csv("data/train.csv").head()
-et adapte COL_FILENAME / COL_LABEL en dessous si besoin.
 """
 
 import os
@@ -32,14 +22,9 @@ import random
 # ------------------------------------------------------------------
 DATA_DIR = "data"
 TRAIN_CSV = os.path.join(DATA_DIR, "train.csv")
-# IMPORTANT : la colonne file_name contient déjà "train_data/xxx.jpg",
-# donc TRAIN_IMG_DIR = "data" (le dossier parent), pas "data/train_data"
 TRAIN_IMG_DIR = DATA_DIR
-COL_FILENAME = "file_name"   # confirmé sur ton CSV
-COL_LABEL = "label"          # confirmé sur ton CSV
-# Le test.csv utilise "id" comme nom de colonne (pas "file_name"), et
-# contient déjà "test_data_v2/xxx.jpg" — à utiliser si tu génères des
-# prédictions sur le test set plus tard.
+COL_FILENAME = "file_name"   
+COL_LABEL = "label"          
 TEST_CSV = os.path.join(DATA_DIR, "test.csv")
 COL_TEST_ID = "id"
 IMG_SIZE = 224
@@ -48,12 +33,6 @@ DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 
 # ==================================================================
 # ÉTAPE 1 — Vérifier l'intégrité des images
-# ==================================================================
-# POURQUOI : un fichier corrompu ou tronqué fait planter l'entraînement
-# en pleine boucle (souvent après 1h de calcul...). On le détecte AVANT.
-#
-# UNIVERSEL ? OUI. Fais toujours ça, sur n'importe quel dataset d'images,
-# peu importe la tâche (classification, détection, segmentation...).
 # ==================================================================
 
 def check_images_integrity(df, img_dir, filename_col):
@@ -75,14 +54,6 @@ def check_images_integrity(df, img_dir, filename_col):
 # ==================================================================
 # ÉTAPE 2 — Vérifier l'équilibre des classes
 # ==================================================================
-# POURQUOI : si tu as 90% "réel" et 10% "IA", un modèle qui prédit
-# toujours "réel" a 90% d'accuracy sans avoir rien appris. C'est le
-# piège n°1 en classification binaire — l'accuracy seule ment.
-#
-# UNIVERSEL ? OUI pour la VÉRIFICATION (toujours regarder l'équilibre).
-# Le TRAITEMENT (oversampling, class weights...) ne s'applique que
-# SI le déséquilibre existe — pas systématique.
-# ==================================================================
 
 def check_class_balance(df, label_col):
     counts = df[label_col].value_counts()
@@ -94,17 +65,6 @@ def check_class_balance(df, label_col):
 
 # ==================================================================
 # ÉTAPE 3 — Détecter les doublons / fuite de données (data leakage)
-# ==================================================================
-# POURQUOI : c'est LE point critique pour un dataset "réel vs IA".
-# Si des images quasi-identiques (même photo, juste recompressée)
-# se retrouvent à la fois dans train et dans val/test, le modèle peut
-# "mémoriser" au lieu d'apprendre à généraliser. Le score de validation
-# devient alors trompeur (trop optimiste).
-#
-# UNIVERSEL ? OUI comme vérification de base, mais ELLE COMPTE PLUS ICI
-# que dans une tâche classique (ex: chats vs chiens), car les
-# générateurs IA produisent parfois des variantes très proches d'une
-# même image de base.
 # ==================================================================
 
 def find_duplicates(df, img_dir, filename_col):
@@ -128,13 +88,6 @@ def find_duplicates(df, img_dir, filename_col):
 # ==================================================================
 # ÉTAPE 4 — Split train / validation (stratifié)
 # ==================================================================
-# POURQUOI : le train sert à apprendre, le val sert à surveiller le
-# surapprentissage PENDANT l'entraînement (jamais utilisé pour ajuster
-# les poids directement). "Stratifié" = on garde la même proportion
-# réel/IA dans les deux sous-ensembles.
-#
-# UNIVERSEL ? OUI, absolument systématique dans toute tâche supervisée.
-# ==================================================================
 
 def split_data(df, label_col, val_size=0.15, seed=42):
     train_df, val_df = train_test_split(
@@ -145,29 +98,6 @@ def split_data(df, label_col, val_size=0.15, seed=42):
 
 # ==================================================================
 # ÉTAPE 5 — Resize + normalisation + augmentation
-# ==================================================================
-# POURQUOI :
-#  - Resize (224x224) : le CNN pré-entraîné (ResNet/EfficientNet)
-#    attend une taille fixe précise.
-#  - Normalisation (mean/std ImageNet) : le modèle pré-entraîné a été
-#    entraîné avec des pixels centrés/réduits selon ces valeurs -
-#    si tu ne le fais pas, ses poids "voient" une distribution de
-#    pixels différente de celle qu'il connaît, et les performances
-#    s'effondrent.
-#  - Augmentation (flip, rotation légère, jitter couleur) : appliquée
-#    SEULEMENT sur le train, pas sur le val/test. Force le modèle à
-#    généraliser sur le vrai signal (fake vs réel) plutôt que sur le
-#    cadrage/l'orientation exacte des images vues à l'entraînement.
-#
-# UNIVERSEL ?
-#  - Resize + normalisation : OUI, systématique dès qu'on utilise un
-#    modèle pré-entraîné (transfer learning).
-#  - Augmentation : OUI en pratique quasi-systématique, mais le TYPE
-#    d'augmentation dépend de la tâche. Ici, attention : ÉVITE les
-#    augmentations qui modifient la compression JPEG ou le bruit trop
-#    fortement, car le signal "fake" peut justement résider dans ces
-#    détails fins (artefacts de génération). Reste sur des augmentations
-#    géométriques légères (flip horizontal, petite rotation, crop léger).
 # ==================================================================
 
 IMAGENET_MEAN = [0.485, 0.456, 0.406]
@@ -208,13 +138,6 @@ val_transform = T.Compose([
 # ==================================================================
 # ÉTAPE 6 — Dataset PyTorch personnalisé
 # ==================================================================
-# POURQUOI : fait le lien entre ton CSV (nom de fichier + label) et
-# les vraies images sur le disque, en appliquant les transformations
-# ci-dessus à la volée.
-#
-# UNIVERSEL ? OUI, structure quasi-identique pour toute tâche de
-# classification d'images à partir d'un CSV + dossier d'images.
-# ==================================================================
 
 class AIImageDataset(Dataset):
     def __init__(self, df, img_dir, filename_col, label_col, transform):
@@ -239,18 +162,7 @@ class AIImageDataset(Dataset):
 # ==================================================================
 # ÉTAPE 7 — Modèle : transfer learning (EfficientNet-B0 pré-entraîné)
 # ==================================================================
-# POURQUOI : un CNN entraîné from scratch a besoin de millions
-# d'images pour apprendre à détecter des bords/textures de base.
-# En partant d'un modèle déjà entraîné sur ImageNet, on réutilise ces
-# couches basiques (déjà très bonnes) et on ré-entraîne seulement la
-# dernière couche (le "classifieur") pour notre tâche à 2 classes.
-# Beaucoup plus rapide, et efficace même avec un dataset de taille
-# moyenne.
-#
-# UNIVERSEL ? OUI, c'est l'approche standard dès que ton dataset n'est
-# pas gigantesque (des millions d'images) — donc quasi toujours en
-# pratique/hackathon.
-# ==================================================================
+
 
 def build_model():
     model = models.efficientnet_b0(weights=models.EfficientNet_B0_Weights.IMAGENET1K_V1)
@@ -262,9 +174,6 @@ def build_model():
 
 # ==================================================================
 # ÉTAPE 8 — Boucle d'entraînement
-# ==================================================================
-# UNIVERSEL ? OUI, structure standard (forward -> loss -> backward ->
-# update) pour n'importe quel entraînement supervisé en PyTorch.
 # ==================================================================
 
 def train_one_epoch(model, loader, optimizer, criterion):
