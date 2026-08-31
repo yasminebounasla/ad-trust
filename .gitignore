@@ -1,0 +1,28 @@
+# Données volumineuses (à retélécharger via les instructions du README)
+data/train_data/
+data/test_data_v2/
+data_cifake/
+data_dalle3/
+*.zip
+data/
+
+# Modèles (si trop lourds pour GitHub classique, héberger ailleurs et lier dans le README)
+# Décommente la ligne suivante si model_v2.pth dépasse 100 Mo :
+# models/*.pth
+
+# Fichiers Python
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Environnements virtuels
+venv/
+env/
+.env
+
+# Fichiers système
+.DS_Store
+Thumbs.db
+
+# Kaggle credentials (ne JAMAIS committer ça)
+kaggle.json
